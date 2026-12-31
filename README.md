@@ -1,4 +1,4 @@
-# Markdown 转换器(MDConv)
+# Markdown 转换器 (MDConv)
 
 一款基于 WPF 的 Markdown 编辑与预览工具，支持实时转换、多格式导出、深色主题和双向定位同步。
 
@@ -7,11 +7,12 @@
 - **实时预览** — 左侧编辑 Markdown，右侧通过 WebView2 实时渲染 HTML
 - **增量转换** — 基于 `##` 标题分段，只转换变化部分，大文件编辑更流畅
 - **自动转换** — 编辑完成后自动触发转换（300ms 防抖），无需手动操作
-- **并行转换** — 全量转换时并行处理所有分段，充分利用多核 CPU
+- **批量转换** — 待转换分段合并为一次引擎进程调用，避免逐段启动开销
 - **分片渲染** — 使用 CSS `content-visibility` 优化大文档的渲染性能
 - **高性能编辑** — 基于 AvalonEdit 的虚拟化渲染引擎，流畅处理大文本
 - **多格式导出** — 支持导出为 Markdown (.md)、HTML (.html)、Word (.docx)
-- **深色主题** — 一键切换亮色/深色主题
+- **双主题** — 亮色「青瓷」/ 深色「深靛」一键切换，界面外壳与预览同步换色
+- **Mermaid 图表** — ` ```mermaid ` 代码块在预览中直接渲染为流程图、时序图等 24 种图表，13.0 按需拆包随程序离线分发（不依赖网络），切换主题时按当前主题重绘
 - **双向定位** — 编辑器→预览（Ctrl+Q / 右键菜单 / 双击）和预览→编辑器（点击预览元素），基于结构路径精确定位到视口中央；转换进行中若光标所在分段已渲染仍可立即定位
 
 ## 定位原理
@@ -45,7 +46,7 @@
 
 1. **点击捕获** — JS 监听 `click` 事件，通过 `closest('[data-block]')` 向上查找最近的带属性祖先元素，读取 `data-heading` 和 `data-block`
 2. **计算 lineOrdinal** — 根据被点击元素的标签类型用不同策略计算行号：
-   - `<pre>`：`caretRangeFromPoint` 计算字符偏移 → 按 `\n` 分割得行号
+   - `<pre>`：`caretRangeFromPoint` 计算字符偏移 → 按 `\n` 分割得行号；mermaid 块固定为 `-1`（整块，不做行级细分）
    - `<td>/<th>`：查找所在 `<tr>` 在表格所有行中的索引
    - `<li>`：查找在父列表 `<li>` 集合中的索引
    - 含 `<br>` 的段落：TreeWalker 统计 `<br>` 数量
@@ -56,11 +57,13 @@
 
 - **属性注入替代计数** — `HtmlGenerator.AddBlockOrdinals()` 在 C# 端为每个顶级块级元素注入 `data-block` 和 `data-heading` 属性，JS 直接读取而非自行遍历计数，彻底消除两侧计数不一致
 - **段级行映射缓存** — `_lineMapCache` 以 `sectionIdx` 为键缓存 `SectionLineMap`，同一段在增量转换间内容不变，避免重复构建
-- **代码块行级高亮** — `<pre>` 内通过 Range API + TreeWalker 映射字符偏移到 DOM 文本节点位置，用 `surroundContents` 包裹目标行为 `<span data-pre-line-highlight>` 实现单行高亮，切换时自动拆包清理避免 DOM 污染累积
+- **代码块行级高亮** — `<pre>` 内通过 Range API + TreeWalker 收集与目标行字符区间相交的文本节点，逐个 `splitText` 后包裹为 `<span data-pre-line-highlight>`。转换引擎会把一行拆成多个内联 span，`surroundContents` 遇到跨元素边界必抛错，因此按文本节点切分；切换时按 `_lineHighlightSpans` 批量拆包清理，避免 DOM 污染累积
+- **代码块单块计数** — 转换引擎给高亮代码块套 `<div class="sourceCode"><pre>`，`UnwrapSourceCodeDivs()` 剥掉外层 div，使 HTML 端「一个围栏 = 一个块」与编辑器端一致
+- **Mermaid 整块定位** — mermaid 块按「一个整体」参与双向定位：编辑器侧块内每行都映射 `lineOrdinal = -1`，点击图时选中整个围栏；预览侧高亮落在 `<svg>` 本身（渲染失败退回 `<pre>`），既让底色贴合图框，又不必给 `pre` 加 `width:fit-content`（那会与 svg 的 `width:100%` 互相依赖，把图压小）
 - **`<p>` 内行 span 包裹** — `WrapLineSpans()` 将 `<br>` 分割的每行包裹为 `<span data-line="N">`，使非代码块也能精确到行高亮
 
 - **表格支持** — 宽表格自动横向滚动、表格行整行高亮、含数学公式的单元格定位
-- **数学公式** — 支持 LaTeX 数学公式（行内 `$...$` 和块级 `$$...$$` / `\[...\]`），通过 Pandoc MathML 转换
+- **数学公式** — 支持 LaTeX 数学公式（行内 `$...$` 和块级 `$$...$$` / `\[...\]`），由转换引擎输出 MathML
 - **任务列表** — 支持 `- [ ]` / `- [x]` 语法
 - **图片支持** — 自动处理本地图片路径，支持相对路径和绝对路径、WebView2 虚拟主机映射
 - **文件拖放** — 直接拖入 .md 文件到编辑器
@@ -68,56 +71,6 @@
 
 ## 系统要求
 
-- Windows 7 及以上
+- Windows 10 及以上
 - [Microsoft Edge WebView2 Runtime](https://go.microsoft.com/fwlink/?linkid=2124701)（如未安装，启动时会提示下载）
-- [Pandoc](https://pandoc.org/installing.html)（用于 Markdown 转换和 Word 导出）
-
-## 快速开始
-
-1. 安装 Pandoc 并确保 `pandoc` 命令在系统 PATH 中
-2. 运行 `MDConv.exe`
-3. 在左侧编辑器中输入或粘贴 Markdown 文本（自动实时预览）
-4. 点击 **保存文件** 导出结果
-
-### 命令行用法
-
-```shell
-MDConv.exe path/to/document.md
-```
-
-## 构建
-
-```shell
-dotnet build -c Release
-```
-
-输出路径：`bin\Release\net10.0-windows7.0\MDConv.dll`
-
-## 技术栈
-
-- **框架**: .NET 10 / WPF
-- **编辑器**: AvalonEdit (ICSharpCode.AvalonEdit)
-- **Markdown 渲染**: Pandoc CLI
-- **预览引擎**: WebView2 (Microsoft Edge)
-- **语言**: C#
-
-## 项目结构
-
-```
-MarkdownConverter/
-├── MainWindow.xaml           # 主窗口布局
-├── MainWindow.xaml.cs        # 主窗口入口、状态管理、生命周期
-├── MainWindow.Navigation.cs  # 双向导航：结构路径计算与编辑器↔预览定位
-├── MainWindow.Conversion.cs  # 转换逻辑：增量/全量转换、WebView2 初始化与渲染
-├── MainWindow.Editor.cs      # 编辑器操作：右键菜单、快捷键、文件操作、主题切换
-├── Preview.js                # 预览端 JS（DOM 工具 + 结构路径导航 + 点击上报）
-├── HtmlGenerator.cs          # HTML 生成、CSS 主题注入、块级属性注入、行 span 包裹
-├── IncrementalConverter.cs   # 基于 ## 标题的分段增量转换缓存
-├── ImagePathProcessor.cs     # 图片路径处理与安全检查
-├── PandocConverter.cs        # Pandoc CLI 封装
-├── ThemeManager.cs           # 主题颜色管理与 Brush 缓存
-├── FileService.cs            # 文件读写、临时文件管理、导出
-├── App.xaml.cs               # 应用程序入口
-└── MarkdownConverter.csproj  # 项目配置
-```
-
+- 无需安装转换引擎：weavon 0.3.3 最小入口版已内嵌，首次运行时自动释放到 `%LOCALAPPDATA%\MDConv\`（约 6.6MB）
