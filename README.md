@@ -74,3 +74,5 @@
 - Windows 10 及以上
 - [Microsoft Edge WebView2 Runtime](https://go.microsoft.com/fwlink/?linkid=2124701)（如未安装，启动时会提示下载）
 - 无需安装转换引擎：weavon 最小入口版已内嵌，首次运行时自动释放到 `%LOCALAPPDATA%\MDConv\`（约 6.6MB）
+
+![主界面](https://github.com/xuyong73/MarkdownConverter/blob/main/MDConv.png)
